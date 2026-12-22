@@ -43,6 +43,15 @@ class ShortStrategy(Strategy):
         w = self.base.watch_level(mirror_bars(df, p), mirror_ctx(ctx))
         return (2 * p - w[0], mirror_text(w[1])) if w else None
 
+    def watch_plan(self, df: pd.DataFrame, ctx: DayContext, level: float) -> Signal | None:
+        p = self._pivot(ctx)
+        s = self.base.watch_plan(mirror_bars(df, p), mirror_ctx(ctx), 2 * p - level)
+        return mirror_signal(s, p, self.name) if s else None
+
+    @property
+    def needs_vwap(self) -> bool:
+        return self.base.needs_vwap
+
     @property
     def max_trades_per_day(self) -> int:
         return self.base.max_trades_per_day

@@ -184,6 +184,7 @@ class Strategy:
     description = ""
     defaults: dict = {}
     max_risk_pct = 10.0  # skip setups whose stop is wider than this % of price
+    needs_vwap = False   # breakouts that only count on the right side of VWAP
 
     def __init__(self, params: dict | None = None, exits: dict | None = None,
                  risk: dict | None = None, universe: dict | None = None, market: Market = US):
@@ -207,6 +208,16 @@ class Strategy:
     def watch_level(self, df: pd.DataFrame, ctx: DayContext) -> tuple[float, str] | None:
         """Price that would trigger an entry next (for 'setting up' status)."""
         return None
+
+    def watch_stop(self, df: pd.DataFrame, ctx: DayContext) -> float | None:
+        """Where the stop would go if the watch level broke on the next bar. None: the
+        entry isn't a break of a price (it waits for a close), so no order can be placed ahead."""
+        return None
+
+    def watch_plan(self, df: pd.DataFrame, ctx: DayContext, level: float) -> Signal | None:
+        """The trade a break of `level` would be, estimated from the bars so far."""
+        stop = self.watch_stop(df, ctx) if len(df) else None
+        return self.make_signal(ctx, df.index[-1], level, stop, "planned") if stop is not None else None
 
     # ---- shared helpers ------------------------------------------------
     def make_signal(self, ctx, ts, entry, stop, reason, target=None) -> Signal | None:

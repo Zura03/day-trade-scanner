@@ -10,7 +10,7 @@ from dtrader.markets import US, get_market
 from dtrader.portfolio import buyable_today
 from dtrader.scanner import buyable_now
 u=load_config('us'); i=load_config('india')
-assert u['switch_hint']['auto_switch'] is False and i['switch_hint']['auto_switch'] is True
+assert u['switch_hint']['auto_switch'] is False and i['switch_hint']['auto_switch'] is False
 assert len(u['hide_from_buyable'])==9 and i['hide_from_buyable']==[]
 assert i['switch_hint']['lookback_days']==u['switch_hint']['lookback_days']  # overlay keeps the rest
 from dtrader.strategies import REGISTRY

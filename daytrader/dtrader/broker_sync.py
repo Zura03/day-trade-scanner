@@ -92,6 +92,13 @@ def _fetch(url: str, key: str, app_id: str, token: str, client: httpx.Client | N
     return d.get(key) or []
 
 
+def todays(fills: list[Fill], market: Market) -> list[Fill]:
+    """Fyers keeps listing a session's trades until the next one, past midnight, when the
+    list of recorded orders starts afresh: without this they'd be recorded again."""
+    day = market.now().date()
+    return [f for f in fills if f.time.astimezone(market.tz).date() == day]
+
+
 def fetch_tradebook(app_id: str, token: str, client: httpx.Client | None = None) -> list[dict]:
     return _fetch(TRADEBOOK, "tradeBook", app_id, token, client)
 
@@ -447,6 +454,7 @@ def sync_and_check(cfg: dict, check: bool = True) -> tuple[list[str], list[StopI
         return [], []
     b = broker_for(cfg)
     fills = (group_fut_fills if b is FYERS_FUT else group_fills)(fetch_tradebook(keys[0], token))
+    fills = todays(fills, b.market)
     msgs = apply_fills(fills, cfg, b)
     if not (check and (cfg.get("fyers") or {}).get("stop_check", True)):
         return msgs, []

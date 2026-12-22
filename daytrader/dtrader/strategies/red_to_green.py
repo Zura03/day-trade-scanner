@@ -32,6 +32,10 @@ class RedToGreen(Strategy):
         return self.make_signal(ctx, df.index[i], entry, lod - 0.01,
                                 f"Crossed yesterday's close {level:.2f} from a {100 - lod / level * 100:.1f}% dip")
 
+    def watch_stop(self, df, ctx):
+        reg = df[df["regular"]]
+        return float(reg["low"].min()) - 0.01 if len(reg) else None
+
     def watch_level(self, df, ctx):
         reg = df[df["regular"]]
         if not len(reg) or reg["high"].max() > ctx.prev_close:

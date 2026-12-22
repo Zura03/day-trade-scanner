@@ -101,11 +101,12 @@ def group_fills(orders: list[dict], today: date, ignore: frozenset | set = froze
             continue
         qty, value, first = 0, 0.0, None
         for act in o.get("orderActivityCollection") or []:
-            if act.get("activityType") != "EXECUTION":
+            # a cancelled or replaced order is listed as an "execution" too, at a price of 0
+            if act.get("activityType") != "EXECUTION" or act.get("executionType", "FILL") != "FILL":
                 continue
             for x in act.get("executionLegs") or []:
                 when = _time(x["time"])
-                if when.date() != today:
+                if when.date() != today or not float(x.get("price") or 0) > 0:
                     continue
                 qty += int(x.get("quantity") or 0)
                 value += float(x.get("price") or 0) * int(x.get("quantity") or 0)

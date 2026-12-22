@@ -18,7 +18,7 @@ from .data.base import DataProvider
 from .indicators import add_indicators, build_context
 from .markets import US, Market, get_market
 from .scanner import history_symbols
-from .strategies import Position, Strategy
+from .strategies import MAX_CHASE_R, Position, Strategy
 
 
 def completed_sessions(market: Market, n: int) -> list[date]:
@@ -56,22 +56,25 @@ def trade_costs(cfg: dict, market: Market) -> dict:
     return {"slippage": float(bt.get("slippage_pct", 0.1)) / 100,
             "tick": float(bt.get("min_slippage", 0.01)),
             "fees": fees,
+            "delay": int(bt.get("alert_delay_minutes", 2)),
             # futures are sized in whole lots already: one lot is the minimum
             "min_shares": 1 if market.futures else int((cfg.get("derived") or {}).get("min_shares", 1))}
 
 
 def simulate_day(strategy: Strategy, df: pd.DataFrame, ctx, slippage: float = 0.001,
-                 fees=None, min_shares: int = 1, tick: float = 0.0) -> list[Position]:
+                 fees=None, min_shares: int = 1, tick: float = 0.0, delay: int = 2) -> list[Position]:
     """Replay one session. Slippage is `slippage` of the price per side, at
     least `tick`. With `fees` (value -> costs.Cost) the trade is sized in real
     shares: setups you couldn't buy `min_shares` of are skipped, and the
     broker + statutory charges are folded into the entry and exit prices.
+    Each trade also gets `alert_r`: its R when bought `delay` minutes after the entry
+    bar closed, as someone acting on the alert would (NaN: no longer buyable by then).
     A short replays as its long on the mirrored chart (dtrader.mirror)."""
     if getattr(strategy, "side", 1) < 0:
         from .mirror import mirror_bars, mirror_ctx, mirror_position
 
         pivot = ctx.prev_close
-        longs = simulate_day(strategy.base, mirror_bars(df, pivot), mirror_ctx(ctx), slippage, fees, min_shares, tick)
+        longs = simulate_day(strategy.base, mirror_bars(df, pivot), mirror_ctx(ctx), slippage, fees, min_shares, tick, delay)
         return [mirror_position(p, pivot, strategy.name) for p in longs]
     trades: list[Position] = []
     max_trades = strategy.max_trades_per_day
@@ -101,6 +104,7 @@ def simulate_day(strategy: Strategy, df: pd.DataFrame, ctx, slippage: float = 0.
             j += 1
         if p.is_open:
             p._close(df.index[reg_last], df["close"].iat[reg_last], "close")
+        p.alert_r = _alert_r(p, s, df, i + delay, shares, slippage, tick, fees)
         p.exit_price -= max(p.exit_price * slippage, tick)
         if fees is not None and shares > 0:
             c = fees(shares * p.entry, shares, s.symbol)
@@ -109,6 +113,21 @@ def simulate_day(strategy: Strategy, df: pd.DataFrame, ctx, slippage: float = 0.
         trades.append(p)
         after = p.exit_time
     return trades
+
+
+def _alert_r(p: Position, s, df: pd.DataFrame, j: int, shares: int, slippage: float, tick: float, fees) -> float:
+    """R of the finished trade `p` when bought at bar j's close, by the alert's own rules:
+    only while the trade is open, above its stop and within MAX_CHASE_R of the entry."""
+    if j >= len(df) or p.exit_time <= df.index[j]:
+        return np.nan
+    px = float(df["close"].iat[j])
+    if px <= s.stop or px - s.entry > MAX_CHASE_R * s.risk:
+        return np.nan
+    paid, got = px + max(px * slippage, tick), p.exit_price - max(p.exit_price * slippage, tick)
+    if fees is not None and shares > 0:
+        c = fees(shares * paid, shares, s.symbol)
+        paid, got = paid + c.buy_side / shares, got - c.sell_side / shares
+    return (got - paid) / (max(px, s.entry) - s.stop)  # sized on the entry or worse, as the alert is
 
 
 def _mover_days(d: pd.DataFrame, sessions: list[date], u: dict, min_avg_vol: float) -> list[tuple[date, float]]:
@@ -213,6 +232,7 @@ def run_backtest(provider: DataProvider, cfg: dict, strategies: list[Strategy],
                         "stop": round(p.initial_stop, 4), "target": round(p.target, 4),
                         "exit_time": p.exit_time, "exit": round(p.exit_price, 4),
                         "reason": p.exit_reason, "r": round(p.r_multiple, 3),
+                        "r_alert": round(p.alert_r, 3),
                         "shares": p.shares, "pnl": round(p.pnl, 2), "side": p.side,
                         "gap_pct": round(ctx.gap_pct, 1),
                     })
@@ -247,6 +267,10 @@ def summarize(trades: pd.DataFrame, strategies: list[str] | None = None) -> pd.D
             "pnl": round(t["pnl"].sum(), 2),
             "days_traded": t["day"].nunique(),
         })
+        if "r_alert" in t:  # not in backtests saved before this was measured
+            late = t["r_alert"].dropna()
+            rows[-1] |= {"alert_avg_R": round(late.mean(), 3) if len(late) else np.nan,
+                         "still_buyable_%": round(len(late) / len(t) * 100)}
     return pd.DataFrame(rows).set_index("strategy") if rows else pd.DataFrame()
 
 

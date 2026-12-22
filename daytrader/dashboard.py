@@ -784,15 +784,29 @@ with tab_bt:
         summ.index = [REGISTRY[n].title for n in summ.index]
         summ = summ.rename(columns={"trades": "Trades", "win_rate_%": "Win %", "avg_R": "Avg R",
                                     "total_R": "Total R", "profit_factor": "Profit factor",
-                                    "max_dd_R": "Max drawdown (R)", "pnl": "P&L", "days_traded": "Days"})
-        st.dataframe(summ.sort_values("Avg R", ascending=False).style.map(ui.signed_cell, subset=["Avg R", "Total R"]),
+                                    "max_dd_R": "Max drawdown (R)", "pnl": "P&L", "days_traded": "Days",
+                                    "alert_avg_R": "Avg R after alert", "still_buyable_%": "Still buyable %"})
+        late = [c for c in ("Avg R after alert", "Still buyable %") if c in summ]
+        summ = summ[[c for c in ("Trades", "Win %", "Avg R") if c in summ] + late
+                    + [c for c in summ if c not in ("Trades", "Win %", "Avg R", *late)]]
+        st.dataframe(summ.sort_values("Avg R", ascending=False).style.map(
+                         ui.signed_cell, subset=["Avg R", "Total R"] + late[:1]),
                      width="stretch",
-                     column_config={"Avg R": st.column_config.NumberColumn(format="%+.3f"),
+                     column_config={"Avg R after alert": st.column_config.NumberColumn(format="%+.3f"),
+                                    "Still buyable %": st.column_config.NumberColumn(format="%.0f%%"),
+                                    "Avg R": st.column_config.NumberColumn(format="%+.3f"),
                                     "Total R": st.column_config.NumberColumn(format="%+.1f"),
                                     "Win %": st.column_config.NumberColumn(format="%.0f%%"),
                                     "Profit factor": st.column_config.NumberColumn(format="%.2f"),
                                     "Max drawdown (R)": st.column_config.NumberColumn(format="%.1f"),
                                     "P&L": st.column_config.NumberColumn(format="%,.0f")})
+        if late:
+            mins = int((cfg.get("backtest") or {}).get("alert_delay_minutes", 2))
+            st.caption(f"**Avg R** assumes a buy-stop order already waiting at the trigger. **Avg R after alert** buys "
+                       f"{mins} minutes after the entry bar closed, counting only setups still buyable by then: "
+                       "what following the BUY alerts by hand would have got you.")
+        else:
+            st.caption("Run the backtest again to see what buying after the alert would have earned.")
         # Equity curves: active strategy + the 3 best by total R (more lines stop being readable).
         totals = trades.groupby("strategy")["r"].sum().sort_values(ascending=False)
         default = list(dict.fromkeys([strategy.name] + list(totals.index[:3])))

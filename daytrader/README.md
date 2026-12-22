@@ -572,10 +572,10 @@ or trails the best one by `margin_r` (0.15R). If everything is negative, it
 says so.
 
 **Each morning** the daily job re-runs the backtest, pushes a "Strategy check"
-with the top strategies. With `auto_switch: true` (India) it also **switches
-automatically** when the hint suggests it, pushing the reason. In the US it's
-`false`, so you switch by hand, because a good 10 sessions didn't carry over in a
-60-session test. Set `refresh_before_session: false` to skip the morning backtest.
+with the top strategies. With `auto_switch: true` it also **switches
+automatically** when the hint suggests it, pushing the reason. It's `false` in
+both markets, so you switch by hand: over 90 US sessions, following the hint did
+worse than staying on one strategy, and India had too few trades to judge. Set `refresh_before_session: false` to skip the morning backtest.
 
 **The backtest universe:** with Alpaca (US) or any India source, it replays
 the strongest gappers each day (up to 60 US / 40 India) from the whole market
@@ -710,6 +710,14 @@ are kept either way.
 3. Choose which alerts reach your phone with `alerts.ntfy_kinds`: BUY, SELL,
    WATCH, INFO.
 
+**WATCH alerts carry an order plan.** From 5 minutes before the open, a "near
+trigger" alert includes the buy-stop price, a limit, the estimated stop-loss and
+target, and the size, so you can place the order before the break. Stop and target
+can move until it triggers. VWAP Reclaim enters on a bar's close, so it gets no plan.
+
+**SELL repeats** every 10 minutes for a position you still hold
+(`alerts.sell_reminder_minutes`, 0 = once only).
+
 Pushes for India start with `[India]`. macOS notifications and sounds also
 fire on the Mac.
 
@@ -832,8 +840,9 @@ They use made-up data, can't reach the network and leave your real data alone.
 - **The Mac has to be awake.** With the lid closed (outside clamshell mode)
   the monitors pause and no alerts arrive until it wakes.
 - **Backtests** are a ranking of strategies over recent sessions, not a
-  forecast. Fills assume the trigger price plus slippage, and real fills on
-  fast small caps can be worse.
+  forecast. **Avg R** assumes a buy-stop already waiting at the trigger. **Avg R
+  after alert** buys 2 minutes after the entry bar closed
+  (`backtest.alert_delay_minutes`), if the setup is still buyable by then.
 - **Auto-switching** can still follow noise when samples are small. Raise
   `min_trades` or `margin_r` for steadier switching.
 - **Setup odds** assume no trend and use simple stop, target and time exits.

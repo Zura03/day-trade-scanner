@@ -56,6 +56,10 @@ class BullFlag(Strategy):
             return None
         return self.make_signal(ctx, df.index[i], entry, s[1], "First candle to new high - " + s[2])
 
+    def watch_stop(self, df, ctx):
+        s = self._setup(df, len(df) - 1, ctx)
+        return s[1] if s else None
+
     def watch_level(self, df, ctx):
         s = self._setup(df, len(df) - 1, ctx)
         return (s[0], "first candle to make a new high") if s else None

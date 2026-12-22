@@ -4,13 +4,14 @@ They use made-up data, no network and don't touch your real data folder."""
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).parent
 env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(HERE.parent), str(HERE / "guard")])}
 failed = []
-for t in sorted(HERE.glob("test_*.py")):
-    r = subprocess.run([sys.executable, str(t)], cwd=HERE.parent, env=env, capture_output=True, text=True)
+run = lambda t: (t, subprocess.run([sys.executable, str(t)], cwd=HERE.parent, env=env, capture_output=True, text=True))
+for t, r in ThreadPoolExecutor(4).map(run, sorted(HERE.glob("test_*.py"))):
     print(("ok  " if r.returncode == 0 else "FAIL"), t.name, flush=True)
     if r.returncode:
         failed.append(t.name)

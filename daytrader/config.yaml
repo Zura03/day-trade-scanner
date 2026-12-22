@@ -95,7 +95,7 @@ switch_hint:
   refresh_before_session: true
   # ...and switch the active strategy automatically when the hint suggests it.
   # Off for the US: on 60 sessions, a good stretch didn't carry over (Bull Flag
-  # went from +0.10R to -0.25R). India turns it on below.
+  # went from +0.10R to -0.25R).
   auto_switch: false
 
 # Left out of Buyable now and Buyable today, unless one is the active strategy.
@@ -107,6 +107,7 @@ hide_from_buyable: [orb, orb_retest, opening_reversal, vwap_reclaim, gap_down_bo
 # --- Alerts ------------------------------------------------------------
 alerts:
   poll_seconds: 60
+  sell_reminder_minutes: 10  # repeat the SELL for your own position until it's closed; 0 = once only
   max_signal_age_minutes: 10  # no BUY/SHORT for a signal older than this (Mac asleep, monitor started late); 0 = no limit
   desktop_notifications: true # macOS notification centre
   sound: true
@@ -121,6 +122,7 @@ backtest:
   # market: every listed stock that gapped each day (Alpaca). seen: only
   # symbols from scan history / watchlist / today's movers.
   universe: market
+  alert_delay_minutes: 2     # "after alert" results: bought this long after the entry bar closed
   min_avg_volume: 100000     # skip illiquid names (10-day avg daily volume)
   max_symbols_per_day: 60    # strongest gappers per day to replay
 
@@ -190,7 +192,7 @@ india:
     no_new_entries_after: "13:00"
 
   switch_hint:
-    auto_switch: true
+    auto_switch: false        # on 90 US sessions, following the hint did -0.20R a trade against +0.02R for staying put
   hide_from_buyable: []
 
   strategies:

@@ -12,6 +12,7 @@ class OpeningRangeBreakout(Strategy):
         "above the range high while above VWAP. Stop at the range low (or mid if the "
         "range is too wide). Works best on gappers with strong relative volume."
     )
+    needs_vwap = True
     defaults = {"range_minutes": 5, "min_gap_pct": 5}
 
     def qualifies(self, ctx):
@@ -32,11 +33,16 @@ class OpeningRangeBreakout(Strategy):
         entry = bar_break(df, i, hi)
         if entry is None:
             return None
-        stop = lo - 0.01
-        if (entry - stop) / entry * 100 > self.max_risk_pct:
-            stop = (hi + lo) / 2
-        return self.make_signal(ctx, df.index[i], entry, stop,
+        return self.make_signal(ctx, df.index[i], entry, self._stop(entry, hi, lo),
                                 f"Broke {self.p['range_minutes']}-min range high {hi:.2f}")
+
+    def _stop(self, entry, hi, lo):
+        stop = lo - 0.01
+        return (hi + lo) / 2 if (entry - stop) / entry * 100 > self.max_risk_pct else stop
+
+    def watch_stop(self, df, ctx):
+        rng = self._range(df)
+        return self._stop(rng[1], rng[1], rng[2]) if rng else None
 
     def watch_level(self, df, ctx):
         rng = self._range(df)

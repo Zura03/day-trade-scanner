@@ -15,6 +15,7 @@ class GapAndGo(Strategy):
         "last 3 candles' low. Markets with no premarket (NSE) use the high of the "
         "first few minutes instead."
     )
+    needs_vwap = True
     defaults = {"min_gap_pct": 10, "min_premarket_volume": 100_000, "open_range_minutes": 5}
 
     def qualifies(self, ctx):
@@ -46,6 +47,9 @@ class GapAndGo(Strategy):
         stop = float(df["low"].iloc[i - 3:i].min()) - 0.01
         return self.make_signal(ctx, df.index[i], entry, stop,
                                 f"Broke {label} {level:.2f} on a {ctx.gap_pct:.1f}% gap")
+
+    def watch_stop(self, df, ctx):
+        return float(df["low"].iloc[-3:].min()) - 0.01
 
     def watch_level(self, df, ctx):
         if not self.qualifies(ctx):

@@ -31,6 +31,7 @@ from .scanner import analyse, gather_candidates, refresh_bars, session_day
 from .strategies import MAX_CHASE_R, Position, Strategy, get_strategy
 SLOW_TICK_SECONDS = 30
 MAX_SIGNAL_AGE_MIN = 10  # a BUY/SHORT older than this isn't sent (alerts.max_signal_age_minutes)
+SELL_REMINDER_MIN = 10   # repeat a SELL for your own position this often (alerts.sell_reminder_minutes)
 FAILURES_TO_WARN = 5  # checks failed in a row before your phone hears about it
 COLORS = {"BUY": "\033[1;32m", "SELL": "\033[1;31m", "STOP": "\033[1;31m", "WATCH": "\033[1;33m",
           "INFO": "\033[1;36m", "SHORT": "\033[1;35m", "COVER": "\033[1;31m"}
@@ -116,6 +117,7 @@ class Monitor:
         self.state.setdefault("positions", [])
         self.cands = []
         self.last_universe = 0.0
+        self.sell_sent: dict[str, tuple[float, int]] = {}  # position id -> (last SELL sent, how many)
 
     # -- persistence ----------------------------------------------------
     def _save(self):
@@ -156,15 +158,46 @@ class Monitor:
             blocked = getattr(self, "risk", None) is not None and self.risk.blocked
             if a["status"] == "BUY NOW" and s and not blocked and not self._seen(f"buy|{s.symbol}|{s.strategy}|{s.time}"):
                 self._open(s, c.last, day, c)
-            elif a["status"] == "SETTING UP" and a["watch"] and not self._seen(f"watch|{c.symbol}|{day}|{self.strategy.name}"):
-                notify("WATCH", f"{c.symbol} near trigger {a['watch'][0]:.2f}",
-                       f"last {c.last:.2f}, {a['watch'][1]} ({self.strategy.title})", self.cfg)
+            elif a["status"] == "SETTING UP" and a["watch"]:
+                # once before the open, and once more when an order can be placed (with its levels)
+                live = self._orders_open()
+                if not self._seen(f"watch|{c.symbol}|{day}|{self.strategy.name}" + ("|open" if live else "")):
+                    plan = self._order_plan(c, a["watch"][0]) if live and not blocked else ""
+                    notify("WATCH", f"{c.symbol} near trigger {a['watch'][0]:.2f}",
+                           f"last {c.last:.2f}, {a['watch'][1]} ({self.strategy.title}){plan}", self.cfg)
 
         self._manage_positions(day)
         self._check_my_positions(mine)
         self._save()
         if _time.time() - started > SLOW_TICK_SECONDS:
             print(f"slow check: {_time.time() - started:.0f}s", file=sys.stderr, flush=True)
+
+    def _orders_open(self) -> bool:
+        """From 5 minutes before the open: by then the premarket high has all but settled."""
+        now = self.m.now()
+        return now >= datetime.combine(now.date(), self.m.open, self.m.tz) - timedelta(minutes=5)
+
+    def _order_plan(self, c, level: float) -> str:
+        """The order to place before the trigger. Buying after the alert costs more than
+        the setup earns, so the levels have to reach you first."""
+        try:
+            s = self.strategy.watch_plan(c.bars, c.ctx, level)
+            if s is None or (s.side < 0 and not self.m.futures):
+                return ""
+            units = self.strategy.position_size(s)
+            if units <= 0:
+                return ""
+            px = lambda x: f"{x:.4f}" if x < 1 else f"{x:.2f}"
+            size = self.strategy.size_text(s) if self.m.futures else f"{units} sh"
+            kind = "buy" if s.side > 0 else "sell"
+            vwap = float(c.bars["vwap"].iloc[-1]) if self.strategy.needs_vwap else float("nan")
+            only = f", only while price is {'above' if s.side > 0 else 'below'} VWAP {px(vwap)}" if vwap == vwap else ""
+            return (f" | Order plan: {kind}-stop {px(s.entry)}, limit {px(s.entry + s.side * MAX_CHASE_R * s.risk)}, "
+                    f"stop-loss ~{px(s.stop)}, target ~{px(s.target)}, {size} (risk {self.m.currency}{s.risk * units:,.0f})"
+                    f"{only}. Stop and target are estimates until it triggers; cancel at {self.strategy.last_entry:%H:%M}")
+        except Exception as e:
+            print(f"order plan {c.symbol}: {e}", file=sys.stderr, flush=True)
+            return ""
 
     def _sync_broker(self) -> None:
         """Record buys/sells made at your broker and check their stop-loss
@@ -221,13 +254,28 @@ class Monitor:
             for note in adv.notes:
                 if not self._seen(f"mine|{row['id']}|{note}"):
                     notify("INFO", f"Your {row['symbol']}: {note}", f"stop now {adv.stop:.2f}", self.cfg)
-            if adv.action == "SELL NOW" and not self._seen(f"mine-sell|{row['id']}"):
+            if adv.action == "SELL NOW" and (nth := self._sell_due(row["id"])):
                 pnl = self.m.fmt_money(adv.pnl) if adv.pnl is not None else "?"
                 short = int(row.get("side", 1)) < 0
                 notify("COVER" if short else "SELL",
-                       f"{'Cover your short' if short else 'Sell your'} {qty_text(self.m, row['symbol'], row['shares'])} {row['symbol']}",
+                       ("Still open: " if nth > 1 else "")
+                       + f"{'Cover your short' if short else 'Sell your'} {qty_text(self.m, row['symbol'], row['shares'])} {row['symbol']}",
                        f"{adv.reason}. Last {adv.last:.2f}, {adv.r_now:+.2f}R, {pnl}. "
                        "Record the sale in the dashboard (My positions).", self.cfg)
+
+    def _sell_due(self, pid: str) -> int:
+        """Which SELL alert this is for a position (1, 2, ...), or 0 if none is due. The
+        first goes out at once, then one every `sell_reminder_minutes` while it's still open."""
+        now = _time.time()
+        if not self._seen(f"mine-sell|{pid}"):
+            self.sell_sent[pid] = (now, 1)
+            return 1
+        every = float(self.cfg.get("alerts", {}).get("sell_reminder_minutes", SELL_REMINDER_MIN))
+        last, n = self.sell_sent.setdefault(pid, (now, 1))  # restarted since the first one: count from now
+        if every <= 0 or now - last < every * 60:
+            return 0
+        self.sell_sent[pid] = (now, n + 1)
+        return n + 1
 
     def _too_old(self, s) -> bool:
         """True (and logged) when the signal's bar closed too long ago to act on:
@@ -445,6 +493,14 @@ def _broker_if_ready(broker: str, cfg: dict | None = None) -> DataProvider | Non
         return None
 
 
+def _broker_answers(p: DataProvider) -> bool:
+    """Is the broker's feed really back? A login that's still valid says nothing about the network."""
+    try:
+        return len(p.quotes(["RELIANCE"])) > 0
+    except Exception:
+        return False
+
+
 def _raise_open_file_limit(want: int = 4096) -> None:
     """launchd starts jobs with a limit of 256 open files, which a long session can reach."""
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -493,6 +549,7 @@ def run_monitor(provider: DataProvider, cfg: dict, once: bool = False, session: 
             notify("INFO", "Schwab login expires soon", f"In {left / 3600:.0f} hours. Run ./run.sh auth", cfg)
     last_broker_check = _time.time()
     recheck = 120
+    broke = 0  # times the India broker's feed has failed today
     failures = 0
     failed_in_a_row = 0
     while True:
@@ -504,7 +561,7 @@ def run_monitor(provider: DataProvider, cfg: dict, once: bool = False, session: 
         if broker and _time.time() - last_broker_check > recheck:
             last_broker_check = _time.time()
             bp = _broker_if_ready(broker, cfg)
-            if bp is not None:
+            if bp is not None and (not broke or _broker_answers(bp)):
                 mon.p, mon.cands = bp, []
                 notify("INFO", f"Switched to {broker.title()} data", "Logged in", cfg)
                 broker = None
@@ -526,7 +583,8 @@ def run_monitor(provider: DataProvider, cfg: dict, once: bool = False, session: 
                 if m.key == "india" and mon.p.name in ("fyers", "groww", "kite") and failures >= 2:
                     from .data.yf_provider import YFinanceIndiaProvider
 
-                    broker, failures = mon.p.name, 0
+                    broker, failures, broke = mon.p.name, 0, broke + 1
+                    recheck = min(120 * 2 ** (broke - 1), 900)  # a feed that keeps failing is retried less often
                     mon.p, mon.cands = YFinanceIndiaProvider(), []
                     last_broker_check = _time.time()
                     notify("INFO", f"{broker.title()} data failing - using Yahoo",
