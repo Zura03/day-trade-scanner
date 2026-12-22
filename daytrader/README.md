@@ -419,8 +419,9 @@ Each position shows **HOLD** or **SELL NOW** with the reason, live P&L, R and
 the current stop. It follows the exits above, and a position held overnight
 is flagged.
 
-The monitor pushes **"Sell your 100 JSWENERGY"** once when an exit triggers,
-for any strategy, plus a note when your stop moves. When you've sold, press
+The monitor pushes **"Sell your 100 JSWENERGY"** when an exit triggers,
+for any strategy, and repeats it every 10 minutes until you record the sale. It
+also sends a note when your stop moves. When you've sold, press
 **Record sale**, or run `./run.sh sell JSWENERGY 512`; the trade moves to
 Closed trades.
 

@@ -20,14 +20,14 @@ CFG = {"market": US, "active_strategy": "gap_and_go", "risk": {"risk_per_trade":
        "exits": {"no_new_entries_after": "11:30"}, "strategies": {}, "universe": {}, "alerts": {"sell_reminder_minutes": 10}}
 
 # --- repeated SELL
-row = {"id": "x1", "symbol": "RVNL", "shares": 140}
-out = [(row, Advice("SELL NOW", "stop 183.29 hit at 10:56", 183.54, 183.29, -25.2, -0.42, []))]
+row = {"id": "x1", "symbol": "AAA", "shares": 10}
+out = [(row, Advice("SELL NOW", "stop 99.00 hit at 10:30", 98.8, 99.0, -12.0, -1.2, []))]
 mon = al.Monitor(types.SimpleNamespace(name="t"), CFG, get_strategy("gap_and_go", CFG))
 for minute in range(0, 31):
     clock[0] = 1_000_000 + minute * 60
     mon._check_my_positions(out)
 assert [s[0] for s in sent] == ["SELL"] * 4 and not sent[0][1].startswith("Still") and sent[1][1].startswith("Still open: "), sent
-hold = [(row, Advice("HOLD", "stop", 184.0, 183.29, 5.0, 0.1, []))]
+hold = [(row, Advice("HOLD", "stop", 100.5, 99.0, 5.0, 0.5, []))]
 sent.clear(); clock[0] += 3600; mon._check_my_positions(hold); mon._check_my_positions([]); assert not sent
 again = al.Monitor(mon.p, CFG, mon.strategy); again.state = mon.state           # restarted: not at once, then on time
 again._check_my_positions(out); assert not sent

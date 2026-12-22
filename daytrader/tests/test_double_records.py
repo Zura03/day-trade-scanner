@@ -16,12 +16,12 @@ cfg = {"market": INDIA, "risk": {"reward_risk": 2.0}, "fyers": {"stop_check": Tr
 
 
 def trade(order, sym, side, px, when):
-    return {"orderNumber": order, "symbol": sym, "side": side, "tradedQty": 140, "tradePrice": px,
+    return {"orderNumber": order, "symbol": sym, "side": side, "tradedQty": 10, "tradePrice": px,
             "orderDateTime": when.strftime("%d-%b-%Y %H:%M:%S")}
 
 
 now, yday = INDIA.now(), INDIA.now() - timedelta(days=1)
-old = [trade("1", "NSE:RVNL-EQ", 1, 183.72, yday), trade("2", "NSE:RVNL-EQ", -1, 182.04, yday)]
+old = [trade("1", "NSE:AAA-EQ", 1, 100.0, yday), trade("2", "NSE:AAA-EQ", -1, 99.0, yday)]
 bs.fetch_orderbook = lambda *a, **k: []
 bs.fetch_tradebook = lambda *a, **k: old + [trade("4", "NSE:SBIN-EQ", 1, 800.0, yday)]
 msgs, issues = bs.sync_and_check(cfg)
@@ -31,21 +31,21 @@ msgs, _ = bs.sync_and_check(cfg)
 assert len(msgs) == 1 and [r["symbol"] for r in pf.load_positions(INDIA)] == ["TCS"]    # today's still counts
 
 
-# CRIS: bought, the sell order replaced (Schwab: an EXECUTION, executionType CANCELED, price 0), sold later
+# BBB: bought, the sell order replaced (Schwab: an EXECUTION, executionType CANCELED, price 0), sold later
 def order(id, ins, status, kind, px, mins):
     t = (US.now().replace(hour=10, minute=0) + timedelta(minutes=mins)).strftime("%Y-%m-%dT%H:%M:%S%z")
     return {"orderId": id, "status": status, "orderLegCollection": [
-        {"instrument": {"assetType": "EQUITY", "symbol": "CRIS"}, "instruction": ins}],
+        {"instrument": {"assetType": "EQUITY", "symbol": "BBB"}, "instruction": ins}],
         "orderActivityCollection": [{"activityType": "EXECUTION", "executionType": kind,
-                                     "executionLegs": [{"time": t, "quantity": 90.0, "price": px}]}]}
+                                     "executionLegs": [{"time": t, "quantity": 20.0, "price": px}]}]}
 
 
 us = {"market": US, "risk": {"reward_risk": 2.0}, "schwab": {}}
-book = [order(1, "BUY", "FILLED", "FILL", 1.1761, 0), order(2, "SELL", "REPLACED", "CANCELED", 0.0, 5)]
+book = [order(1, "BUY", "FILLED", "FILL", 5.0, 0), order(2, "SELL", "REPLACED", "CANCELED", 0.0, 5)]
 today = US.now().date()
 bs.apply_fills(ss.group_fills(book, today), us, bs.SCHWAB)
-assert [r["shares"] for r in pf.load_positions(US)] == [90] and not len(pf.load_closed(US))   # still yours
-book.append(order(3, "SELL", "FILLED", "FILL", 1.19, 60))
+assert [r["shares"] for r in pf.load_positions(US)] == [20] and not len(pf.load_closed(US))   # still yours
+book.append(order(3, "SELL", "FILLED", "FILL", 5.1, 60))
 bs.apply_fills(ss.group_fills(book, today), us, bs.SCHWAB)
-assert not pf.load_positions(US) and pf.load_closed(US)["exit"].tolist() == [1.19]
+assert not pf.load_positions(US) and pf.load_closed(US)["exit"].tolist() == [5.1]
 print("no double or zero-price records OK")
